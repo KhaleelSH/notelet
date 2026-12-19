@@ -19,7 +19,7 @@ pages in a bottom sheet, supports list, image and video notes, and remembers whi
 
 ```yaml
 dependencies:
-  notelet: ^1.1.0
+  notelet: ^2.0.0
 ```
 
 On Android, release builds need the internet permission to load network images and videos. Add it to
@@ -162,8 +162,8 @@ showNoteletSheet(
 
 The release notes for each app version are a list of `NoteletVersionNotes`. Each one has a `version` and `items`.
 
-You can have as many notes inside `items` for each version as needed. They're arranged as pages, with navigation using
-either the "Next" button or swiping.
+You can have as many notes inside `items` for each version as needed. They're arranged as pages, with a page indicator
+and a button to move forward. Users can also swipe between pages.
 
 ```dart
 final releaseNotes = <NoteletVersionNotes>[
@@ -346,7 +346,7 @@ NoteletSheet(
 ## Additional configuration
 
 Both `NoteletSheet` and `showNoteletSheet()` accept a `NoteletConfiguration` where you can customize button labels, the
-accent color and the sheet height.
+accent color and the sheet's detents.
 
 ```dart
 NoteletSheet(
@@ -356,21 +356,33 @@ NoteletSheet(
     nextButtonLabel: 'Continue',
     doneButtonLabel: 'Got it',
     accentColor: Colors.orange,
-    sheetHeight: .full,
+    detents: [.large],
   ),
   child: ...,
 )
 ```
 
-`accentColor` defaults to your theme's primary color. `sheetHeight` controls the height of the bottom sheet: `.standard`
-(the default) covers 85% of the screen and leaves a sliver of the presenting screen visible, and `.full` reaches just
-below the status bar. Phones in landscape always use the full height. Large windows, such as iPad, show a centered card
-instead, and resizing the window switches between the two in place. Both can be dragged down to dismiss.
+| Option            | Default                     | Purpose                                                  |
+|-------------------|-----------------------------|----------------------------------------------------------|
+| `nextButtonLabel` | `'Next'`                    | Screen reader label and tooltip of the arrow button.     |
+| `doneButtonLabel` | `'Done'`                    | Screen reader label and tooltip of the checkmark button. |
+| `accentColor`     | Your theme's primary color  | Tints the button and list icons.                         |
+| `detents`         | `[.fraction(0.85), .large]` | The heights the bottom sheet rests at.                   |
+
+The button shows an icon. Its labels are what screen readers announce and what a long press shows.
+
+`detents` are fractions of the height below the status bar. The sheet opens at the smallest one, and dragging moves it
+between them. By default it covers 85%, which leaves a sliver of the presenting screen visible, and drags up to the full
+height. Pass your own list to replace these, for example `[.large]` for only the full height, or `[.medium, .large]` for
+half and full.
+
+Phones in landscape always use the full height. Large windows, such as iPad, show a centered card instead, and resizing
+the window switches between the two in place. Both can be dragged down to dismiss.
 
 ### Localizing the labels
 
-Screen readers announce the page indicator, and each image or video along with whether it has loaded. These labels
-default to English, like the button labels. To localize them, pass your own:
+Screen readers announce the button, the page indicator, and each image or video along with whether it has loaded. These
+labels default to English. To localize them, pass your own:
 
 ```dart
 NoteletConfiguration(

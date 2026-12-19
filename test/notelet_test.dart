@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:notelet/notelet.dart';
+import 'package:notelet/src/media_note_item_image_view.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -72,6 +73,26 @@ const notes = [
         video: NoteletMediaSource.network('https://example.com/broken.mp4'),
         title: 'Broken tour',
         description: 'Fails to load.',
+      ),
+    ],
+  ),
+];
+
+/// A list too long to fit in the sheet.
+final tallNotes = [
+  NoteletVersionNotes(
+    version: '3.0.0',
+    items: [
+      NoteletVersionNoteItem.list(
+        title: 'Everything',
+        rows: [
+          for (var row = 1; row <= 12; row++)
+            NoteletListRow(
+              icon: Icons.star,
+              title: 'Row $row',
+              description: 'Details.',
+            ),
+        ],
       ),
     ],
   ),
@@ -153,6 +174,36 @@ void setPhoneScreen(WidgetTester tester) {
 Finder findSheet() => find
     .ancestor(of: find.byType(PageView), matching: find.byType(Material))
     .last;
+
+/// The height of the sheet on screen.
+double sheetHeight(WidgetTester tester) =>
+    tester.getSize(find.byType(PageView)).height;
+
+/// The scroll position of the only page.
+ScrollPosition pagePosition(WidgetTester tester) => tester
+    .state<ScrollableState>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      ),
+    )
+    .position;
+
+/// How visible the page showing [text] is.
+double pageOpacity(WidgetTester tester, String text) => tester
+    .widget<AnimatedOpacity>(
+      find
+          .ancestor(
+            // The next page is built, but off screen.
+            of: find.text(text, skipOffstage: false),
+            matching: find.byType(AnimatedOpacity, skipOffstage: false),
+          )
+          .first,
+    )
+    .opacity;
+
+/// What's left of an iPhone 17 Pro's screen below its status bar.
+const phoneFullHeight = 874.0 - 62 - 8;
 
 /// Opens every video instantly, except URLs containing "broken", and records
 /// what it was asked to open and play.
@@ -411,6 +462,7 @@ void main() {
 
     Future<Future<bool>> show(
       WidgetTester tester, {
+      List<NoteletVersionNotes> notes = notes,
       NoteletPresentedVersion version = NoteletPresentedVersion.current,
       NoteletConfiguration configuration = const NoteletConfiguration(),
     }) async {
@@ -440,7 +492,7 @@ void main() {
     }) async {
       await show(tester, version: version, configuration: configuration);
       for (var i = 0; i < page; i++) {
-        await tester.tap(find.text('Next'));
+        await tester.tap(find.byTooltip('Next'));
         await tester.pumpAndSettle();
       }
     }
@@ -454,14 +506,14 @@ void main() {
       expect(find.text('New editor tools'), findsOneWidget);
       expect(find.bySemanticsLabel('Page 1 of 2'), findsOneWidget);
 
-      await tester.tap(find.text('Next'));
+      await tester.tap(find.byTooltip('Next'));
       await tester.pumpAndSettle();
 
       expect(find.text('Privacy update'), findsOneWidget);
       expect(find.bySemanticsLabel('Page 2 of 2'), findsOneWidget);
       expect(await storage.getLatestSeenAppVersion(), isNull);
 
-      await tester.tap(find.text('Done'));
+      await tester.tap(find.byTooltip('Done'));
       await tester.pumpAndSettle();
 
       expect(find.text('Privacy update'), findsNothing);
@@ -540,13 +592,213 @@ void main() {
       expect(await storage.getLatestSeenAppVersion(), '1.2.0');
     });
 
-    testWidgets('stretches past fully open without leaving the bottom edge', (
+    testWidgets('opens at its smallest detent and drags between detents', (
       tester,
     ) async {
       setPhoneScreen(tester);
       await show(tester);
+      const slowly = Duration(milliseconds: 600);
 
-      final restingTop = tester.getRect(findSheet()).top;
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight * 0.85));
+
+      // Released closer to the next detent, the sheet settles there.
+      await tester.timedDrag(
+        find.text("What's new"),
+        const Offset(0, -100),
+        slowly,
+      );
+      await tester.pumpAndSettle();
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight));
+      expect(tester.getRect(findSheet()).top, moreOrLessEquals(62 + 8));
+
+      // Released closer to the detent it came from, it springs back.
+      await tester.timedDrag(
+        find.text("What's new"),
+        const Offset(0, 50),
+        slowly,
+      );
+      await tester.pumpAndSettle();
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight));
+
+      await tester.timedDrag(
+        find.text("What's new"),
+        const Offset(0, 100),
+        slowly,
+      );
+      await tester.pumpAndSettle();
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight * 0.85));
+      expect(find.text("What's new"), findsOneWidget);
+    });
+
+    testWidgets('flings to the next detent, and past it when flung hard', (
+      tester,
+    ) async {
+      setPhoneScreen(tester);
+      final result = await show(tester);
+
+      await tester.fling(find.text("What's new"), const Offset(0, -100), 1500);
+      await tester.pumpAndSettle();
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight));
+
+      await tester.fling(find.text("What's new"), const Offset(0, 100), 1500);
+      await tester.pumpAndSettle();
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight * 0.85));
+
+      await tester.fling(find.text("What's new"), const Offset(0, -100), 1500);
+      await tester.pumpAndSettle();
+      await tester.fling(find.text("What's new"), const Offset(0, 100), 5000);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PageView), findsNothing);
+      expect(await result, isTrue);
+    });
+
+    testWidgets('rests at the configured detents', (tester) async {
+      setPhoneScreen(tester);
+      await show(
+        tester,
+        configuration: const NoteletConfiguration(
+          // In any order, and with duplicates.
+          detents: [
+            NoteletSheetDetent.large,
+            NoteletSheetDetent.medium,
+            NoteletSheetDetent.fraction(0.5),
+          ],
+        ),
+      );
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight * 0.5));
+
+      await tester.timedDrag(
+        find.text("What's new"),
+        const Offset(0, -260),
+        const Duration(milliseconds: 600),
+      );
+      await tester.pumpAndSettle();
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight));
+    });
+
+    testWidgets('stays at its only detent', (tester) async {
+      setPhoneScreen(tester);
+      await show(
+        tester,
+        configuration: const NoteletConfiguration(
+          detents: [NoteletSheetDetent.fraction(0.6)],
+        ),
+      );
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight * 0.6));
+
+      await tester.fling(find.text("What's new"), const Offset(0, -100), 1500);
+      await tester.pumpAndSettle();
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight * 0.6));
+    });
+
+    testWidgets('uses the default detents when given none', (tester) async {
+      setPhoneScreen(tester);
+      await show(
+        tester,
+        configuration: const NoteletConfiguration(detents: []),
+      );
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight * 0.85));
+    });
+
+    testWidgets('keeps its detent through a rotation', (tester) async {
+      setPhoneScreen(tester);
+      await show(tester);
+      await tester.fling(find.text("What's new"), const Offset(0, -100), 1500);
+      await tester.pumpAndSettle();
+
+      // Landscape has the one height.
+      setScreenSize(
+        tester,
+        const Size(874, 402),
+        padding: const EdgeInsets.fromLTRB(62, 0, 62, 20),
+      );
+      await tester.pump();
+
+      expect(
+        tester.getRect(find.byType(PageView)),
+        const Rect.fromLTRB(62, 8, 874 - 62, 402),
+      );
+
+      setPhoneScreen(tester);
+      await tester.pump();
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight));
+
+      // The smaller detent is still there to drag down to.
+      await tester.fling(find.text("What's new"), const Offset(0, 100), 1500);
+      await tester.pumpAndSettle();
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight * 0.85));
+    });
+
+    testWidgets('grows to its largest detent before its content scrolls', (
+      tester,
+    ) async {
+      setPhoneScreen(tester);
+      await show(
+        tester,
+        notes: tallNotes,
+        version: const NoteletPresentedVersion.v('3.0.0'),
+      );
+      const slowly = Duration(milliseconds: 600);
+
+      expect(pagePosition(tester).maxScrollExtent, greaterThan(0));
+
+      await tester.timedDrag(find.text('Row 1'), const Offset(0, -100), slowly);
+      await tester.pumpAndSettle();
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight));
+      expect(pagePosition(tester).pixels, 0);
+
+      await tester.timedDrag(find.text('Row 1'), const Offset(0, -100), slowly);
+      await tester.pumpAndSettle();
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight));
+      expect(pagePosition(tester).pixels, greaterThan(0));
+    });
+
+    testWidgets('scrolls its content at any detent when not dragged', (
+      tester,
+    ) async {
+      setPhoneScreen(tester);
+      await show(
+        tester,
+        notes: tallNotes,
+        version: const NoteletPresentedVersion.v('3.0.0'),
+      );
+
+      // Like a screen reader or the keyboard does.
+      unawaited(
+        pagePosition(tester).animateTo(
+          100,
+          duration: const Duration(milliseconds: 100),
+          curve: Curves.linear,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(pagePosition(tester).pixels, 100);
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight * 0.85));
+    });
+
+    testWidgets('stretches past its largest detent without leaving the bottom '
+        'edge', (tester) async {
+      setPhoneScreen(tester);
+      await show(tester);
+
+      // Just below the status bar.
+      const restingTop = 62.0 + 8;
       // One large move, like a fast drag, then a few more.
       final gesture = await tester.startGesture(
         tester.getCenter(find.text("What's new")),
@@ -566,7 +818,93 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
 
-      expect(tester.getRect(findSheet()).top, restingTop);
+      expect(tester.getRect(findSheet()).top, moreOrLessEquals(restingTop));
+    });
+
+    testWidgets('has the page indicator in the middle and the button in the '
+        'corner', (tester) async {
+      setPhoneScreen(tester);
+      await show(tester);
+
+      // The home indicator doesn't push them up.
+      expect(
+        tester.getRect(find.byType(FilledButton)),
+        const Rect.fromLTWH(402 - 16 - 50, 874 - 16 - 50, 50, 50),
+      );
+      expect(
+        tester.getCenter(find.bySemanticsLabel('Page 1 of 2')),
+        const Offset(402 / 2, 874 - 16 - 25),
+      );
+      expect(find.byIcon(Icons.arrow_forward), findsOneWidget);
+      expect(find.byIcon(Icons.check), findsNothing);
+
+      await tester.tap(find.byTooltip('Next'));
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.arrow_forward), findsNothing);
+      expect(find.byIcon(Icons.check), findsOneWidget);
+      expect(find.byTooltip('Done'), findsOneWidget);
+    });
+
+    testWidgets('has no page indicator for a single page', (tester) async {
+      await show(tester, version: const NoteletPresentedVersion.v('1.0.1'));
+
+      expect(find.bySemanticsLabel(RegExp('Page')), findsNothing);
+      expect(find.byIcon(Icons.check), findsOneWidget);
+    });
+
+    testWidgets('keeps the button above a navigation bar', (tester) async {
+      // Android's three-button navigation.
+      setScreenSize(
+        tester,
+        const Size(412, 915),
+        padding: const EdgeInsets.only(top: 24, bottom: 48),
+      );
+      await show(tester);
+
+      expect(tester.getRect(find.byType(FilledButton)).bottom, 915 - 48);
+    });
+
+    testWidgets('only shows the current page', (tester) async {
+      await show(tester);
+
+      expect(pageOpacity(tester, 'New editor tools'), 1);
+      expect(pageOpacity(tester, 'Privacy update'), 0);
+
+      await tester.tap(find.byTooltip('Next'));
+      await tester.pumpAndSettle();
+
+      expect(pageOpacity(tester, 'New editor tools'), 0);
+      expect(pageOpacity(tester, 'Privacy update'), 1);
+    });
+
+    testWidgets('caps media and its text at the same width', (tester) async {
+      setScreenSize(tester, const Size(1024, 1366));
+      await show(tester, version: const NoteletPresentedVersion.v('1.1.0'));
+
+      final media = tester.getRect(find.byType(MediaNoteItemImageView).first);
+      expect(media.size, const Size.square(440 - 2 * 16));
+      expect(media.center.dx, 1024 / 2);
+      expect(
+        tester.getRect(find.text('Journal Archive')).left,
+        media.left + 30,
+      );
+      expect(
+        tester
+            .getRect(find.text('Archive entries without deleting them.'))
+            .left,
+        media.left + 30,
+      );
+    });
+
+    testWidgets('shrinks media in narrow windows', (tester) async {
+      setScreenSize(tester, const Size(280, 653));
+      await show(tester, version: const NoteletPresentedVersion.v('1.1.0'));
+
+      expect(
+        tester.getSize(find.byType(MediaNoteItemImageView).first),
+        const Size.square(280 - 2 * 16),
+      );
     });
 
     testWidgets("doesn't scroll pages whose content fits", (tester) async {
@@ -670,7 +1008,7 @@ void main() {
 
       expect(loaded, findsOneWidget);
 
-      await tester.tap(find.text('Next'));
+      await tester.tap(find.byTooltip('Next'));
       await tester.pumpAndSettle();
 
       // flutter_test answers every HTTP request with a 400.
@@ -687,7 +1025,7 @@ void main() {
     ) async {
       await show(tester, version: const NoteletPresentedVersion.v('1.1.0'));
       for (var page = 0; page < 2; page++) {
-        await tester.tap(find.text('Next'));
+        await tester.tap(find.byTooltip('Next'));
         await tester.pumpAndSettle();
       }
 
@@ -710,7 +1048,7 @@ void main() {
       );
       expect(videoPlatform.playing, {assetVideo});
 
-      await tester.tap(find.text('Next'));
+      await tester.tap(find.byTooltip('Next'));
       await tester.pumpAndSettle();
 
       expect(
@@ -791,7 +1129,7 @@ void main() {
       );
 
       for (var page = 0; page < 2; page++) {
-        await tester.tap(find.text('Next'));
+        await tester.tap(find.byTooltip('Next'));
         await tester.pumpAndSettle();
       }
 
@@ -860,9 +1198,9 @@ void main() {
 
       expect(find.text("What's new"), findsOneWidget);
 
-      await tester.tap(find.text('Next'));
+      await tester.tap(find.byTooltip('Next'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Done'));
+      await tester.tap(find.byTooltip('Done'));
       await tester.pumpAndSettle();
 
       expect(find.text('Privacy update'), findsNothing);
@@ -901,7 +1239,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text("What's new"), findsOneWidget);
-      expect(find.text('Continue'), findsOneWidget);
+      expect(find.byTooltip('Continue'), findsOneWidget);
 
       version.value = null;
       await tester.pumpAndSettle();
