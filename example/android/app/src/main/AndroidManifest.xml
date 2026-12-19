@@ -2,7 +2,7 @@
     <!-- Needed to load release-note images and videos in release builds. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <application
-        android:label="notelet_example"
+        android:label="Notelet"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
