@@ -93,7 +93,7 @@ class HomeScreen extends StatelessWidget {
               version: .v('1.0.0'),
               configuration: const NoteletConfiguration(
                 accentColor: Colors.orange,
-                sheetHeight: .full,
+                detents: [.large],
               ),
             ),
           ),

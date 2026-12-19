@@ -1,6 +1,6 @@
 import 'dart:async';
+import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'bullet_list_note_item_view.dart';
@@ -104,10 +104,13 @@ class _MediaNoteItemViewState extends State<_MediaNoteItemView> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        // 440 points is the widest iPhone. Clamping to it keeps the media
-        // phone-sized on tablets and in landscape.
-        final containerWidth = clampDouble(constraints.maxWidth, 300, 440);
-        final mediaSize = containerWidth - _mediaPadding * 2;
+        // 440 points is the widest iPhone. Capping at it keeps the media
+        // phone-sized on tablets and in landscape, while narrow windows
+        // shrink it.
+        final mediaSize = math.max(
+          0.0,
+          math.min(constraints.maxWidth, 440) - _mediaPadding * 2,
+        );
 
         return Semantics(
           container: true,
@@ -124,8 +127,9 @@ class _MediaNoteItemViewState extends State<_MediaNoteItemView> {
                     borderRadius: _cornerRadius,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.15),
-                        blurRadius: 20,
+                        color: Colors.black.withValues(alpha: 0.1),
+                        blurRadius: 10,
+                        offset: const Offset(0, 5),
                       ),
                     ],
                   ),
@@ -138,9 +142,13 @@ class _MediaNoteItemViewState extends State<_MediaNoteItemView> {
                   ),
                 ),
               ),
-              _MediaNoteItemDetailsView(
-                title: widget.title,
-                description: widget.description,
+              // Lines the text up under the media on wide layouts.
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: mediaSize),
+                child: _MediaNoteItemDetailsView(
+                  title: widget.title,
+                  description: widget.description,
+                ),
               ),
             ],
           ),

@@ -258,7 +258,7 @@ NoteletSheetRoute _createRoute(
   return NoteletSheetRoute(
     builder: (context) =>
         NoteletSheetContent(items: items, configuration: configuration),
-    sheetHeight: configuration.sheetHeight,
+    detents: configuration.detents,
     capturedThemes: InheritedTheme.capture(
       from: context,
       to: navigator.context,

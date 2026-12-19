@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'note_item_view.dart';
-import 'notelet_sheet_route.dart';
 import 'types.dart';
 
-/// Paged release notes with a page indicator and a Next/Done button.
+/// Paged release notes with a page indicator and a button that moves to the
+/// next page, or closes the sheet on the last one.
 class NoteletSheetContent extends StatefulWidget {
   const NoteletSheetContent({
     super.key,
@@ -75,8 +75,6 @@ class _NoteletSheetContentState extends State<NoteletSheetContent> {
 
   @override
   Widget build(BuildContext context) {
-    final isCompact = isNoteletSheetCompact(context);
-
     // Keeps the app's snack bars out of the sheet. The app's ScaffoldMessenger
     // shows them on every Scaffold that isn't nested in another one, which
     // includes this one.
@@ -121,8 +119,8 @@ class _NoteletSheetContentState extends State<NoteletSheetContent> {
           buttonLabel: _isOnLastPage
               ? widget.configuration.doneButtonLabel
               : widget.configuration.nextButtonLabel,
+          buttonIcon: _isOnLastPage ? Icons.check : Icons.arrow_forward,
           accentColor: widget.configuration.accentColor,
-          isCompact: isCompact,
           onButtonPressed: _onButtonPressed,
         ),
       ),
@@ -156,17 +154,25 @@ class _NotePageState extends State<_NotePage>
   Widget build(BuildContext context) {
     super.build(context);
 
-    return SingleChildScrollView(
-      // Every page has its own scroll view, so none can share the primary
-      // scroll controller.
-      primary: false,
-      // Just clears the bottom bar. Note items end with their own padding, so
-      // anything extra would make pages scroll even when their content fits.
-      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-      child: NoteItemView(
-        item: widget.item,
-        isCurrent: widget.isCurrent,
-        configuration: widget.configuration,
+    // Only the current page shows, so a swipe fades from one page to the next
+    // once it's halfway.
+    return AnimatedOpacity(
+      opacity: widget.isCurrent ? 1 : 0,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeInOut,
+      child: SingleChildScrollView(
+        // Every page has its own scroll view, so none can share the primary
+        // scroll controller.
+        primary: false,
+        // Just clears the bottom bar. Note items end with their own padding,
+        // so anything extra would make pages scroll even when their content
+        // fits.
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+        child: NoteItemView(
+          item: widget.item,
+          isCurrent: widget.isCurrent,
+          configuration: widget.configuration,
+        ),
       ),
     );
   }
@@ -189,23 +195,31 @@ class _DragIndicator extends StatelessWidget {
   }
 }
 
+/// The page indicator, centered across the sheet, with the button at its
+/// trailing edge.
 class _BottomBar extends StatelessWidget {
   const _BottomBar({
     required this.pageCount,
     required this.currentPage,
     required this.pageIndicatorLabel,
     required this.buttonLabel,
+    required this.buttonIcon,
     required this.accentColor,
-    required this.isCompact,
     required this.onButtonPressed,
   });
+
+  /// The tallest bottom inset that's a home indicator or gesture bar: iOS's,
+  /// in portrait.
+  static const _maxGestureInset = 34.0;
+
+  static const _buttonSize = 50.0;
 
   final int pageCount;
   final int currentPage;
   final String pageIndicatorLabel;
   final String buttonLabel;
+  final IconData buttonIcon;
   final Color? accentColor;
-  final bool isCompact;
   final VoidCallback onButtonPressed;
 
   @override
@@ -222,6 +236,13 @@ class _BottomBar extends StatelessWidget {
     // The sheet's own background color.
     final sheetColor = theme.canvasColor;
 
+    // A home indicator or gesture bar sits in the middle of the bottom edge,
+    // clear of the button in the corner and below the page indicator, so the
+    // bar ignores it like the Swift package does. Anything taller, such as
+    // Android's three-button navigation, spans the whole edge.
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final bottomPadding = bottomInset > _maxGestureInset ? bottomInset : 16.0;
+
     // Fades out pages that scroll under the bar, like a soft scroll edge.
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -235,41 +256,45 @@ class _BottomBar extends StatelessWidget {
           ],
         ),
       ),
-      child: SafeArea(
-        top: false,
-        // The centered card has no system UI below it, so keep the button
-        // clear of its rounded corners.
-        minimum: EdgeInsets.only(bottom: isCompact ? 16 : 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 10,
-          children: [
-            if (pageCount > 1)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: _PageIndicator(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 8, 16, bottomPadding),
+        child: SizedBox(
+          height: _buttonSize,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (pageCount > 1)
+                _PageIndicator(
                   pageCount: pageCount,
                   currentPage: currentPage,
                   label: pageIndicatorLabel,
                 ),
-              ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 28),
-              child: FilledButton(
-                onPressed: onButtonPressed,
-                style: FilledButton.styleFrom(
-                  backgroundColor: buttonColor,
-                  foregroundColor: buttonForegroundColor,
-                  minimumSize: const Size.fromHeight(64),
-                  shape: const StadiumBorder(),
-                  textStyle: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: FilledButton(
+                  onPressed: onButtonPressed,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: buttonColor,
+                    foregroundColor: buttonForegroundColor,
+                    minimumSize: const Size.square(_buttonSize),
+                    fixedSize: const Size.square(_buttonSize),
+                    padding: EdgeInsets.zero,
+                    shape: const CircleBorder(),
+                  ),
+                  // The button only shows an icon, so its label is for screen
+                  // readers and long presses. Inside the button, it describes
+                  // the button itself.
+                  child: Tooltip(
+                    message: buttonLabel,
+                    child: SizedBox.square(
+                      dimension: _buttonSize,
+                      child: Icon(buttonIcon, size: 24),
+                    ),
                   ),
                 ),
-                child: Text(buttonLabel),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -289,39 +314,31 @@ class _PageIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final color = Theme.of(context).colorScheme.onSurface;
 
     return Semantics(
+      // Its own node, rather than a label on whatever contains it.
+      container: true,
       label: label,
       excludeSemantics: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.canvasColor,
-          borderRadius: BorderRadius.circular(9.5),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 6,
-            children: [
-              for (var index = 0; index < pageCount; index++)
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeInOut,
-                  width: index == currentPage ? 14 : 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: index == currentPage
-                        ? colorScheme.onSurface.withValues(alpha: 0.35)
-                        : colorScheme.onSurfaceVariant.withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(3.5),
-                  ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 6,
+        children: [
+          for (var index = 0; index < pageCount; index++)
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeInOut,
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: color.withValues(
+                  alpha: index == currentPage ? 0.65 : 0.2,
                 ),
-            ],
-          ),
-        ),
+                shape: BoxShape.circle,
+              ),
+            ),
+        ],
       ),
     );
   }

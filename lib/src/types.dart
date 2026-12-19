@@ -307,15 +307,31 @@ final class NoteletSpecificVersion extends NoteletPresentedVersion {
   int get hashCode => version.hashCode;
 }
 
-/// How tall the sheet is on phones in portrait. Phones in landscape always use
-/// the full height, and tablets show a centered card instead.
-enum NoteletSheetHeight {
-  /// 85% of the available height, leaving a sliver of the presenting screen
-  /// visible.
-  standard,
+/// A height the bottom sheet rests at on phones in portrait.
+///
+/// See [NoteletConfiguration.detents].
+final class NoteletSheetDetent {
+  /// A [fraction] of the height below the status bar, above 0 and at most 1.
+  const NoteletSheetDetent.fraction(this.fraction)
+    : assert(
+        fraction > 0 && fraction <= 1,
+        'A detent is a fraction above 0 and at most 1',
+      );
 
-  /// The full available height.
-  full,
+  /// Half the height below the status bar.
+  static const NoteletSheetDetent medium = NoteletSheetDetent.fraction(0.5);
+
+  /// The full height below the status bar.
+  static const NoteletSheetDetent large = NoteletSheetDetent.fraction(1);
+
+  final double fraction;
+
+  @override
+  bool operator ==(Object other) =>
+      other is NoteletSheetDetent && other.fraction == fraction;
+
+  @override
+  int get hashCode => fraction.hashCode;
 }
 
 class NoteletConfiguration {
@@ -330,10 +346,18 @@ class NoteletConfiguration {
     this.videoLoadingLabel = 'Loading video',
     this.videoFailedLabel = 'Video failed to load',
     this.accentColor,
-    this.sheetHeight = NoteletSheetHeight.standard,
+    this.detents = const [
+      NoteletSheetDetent.fraction(0.85),
+      NoteletSheetDetent.large,
+    ],
   });
 
+  /// What screen readers announce for the arrow button that moves to the next
+  /// page. Also its tooltip.
   final String nextButtonLabel;
+
+  /// What screen readers announce for the checkmark button that closes the
+  /// sheet on the last page. Also its tooltip.
   final String doneButtonLabel;
 
   /// What screen readers announce for the page indicator, e.g. "Page 1 of 3".
@@ -363,7 +387,16 @@ class NoteletConfiguration {
   /// Tints the button and list icons. Defaults to the theme's primary color.
   final Color? accentColor;
 
-  final NoteletSheetHeight sheetHeight;
+  /// The heights the bottom sheet rests at on phones in portrait. It opens at
+  /// the smallest one, and dragging moves it between them.
+  ///
+  /// Defaults to 85% of the height below the status bar, which leaves a sliver
+  /// of the presenting screen visible, and the full height. An empty list uses
+  /// the default.
+  ///
+  /// Phones in landscape always use the full height, and large windows such as
+  /// tablets show a centered card instead.
+  final List<NoteletSheetDetent> detents;
 }
 
 String _defaultPageIndicatorLabel(int page, int pageCount) =>
