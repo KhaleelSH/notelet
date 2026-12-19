@@ -78,15 +78,15 @@ const notes = [
   ),
 ];
 
-/// A list too long to fit in the sheet.
-final tallNotes = [
+/// Notes with a single list of [rows] rows.
+List<NoteletVersionNotes> listNotes(int rows) => [
   NoteletVersionNotes(
     version: '3.0.0',
     items: [
       NoteletVersionNoteItem.list(
         title: 'Everything',
         rows: [
-          for (var row = 1; row <= 12; row++)
+          for (var row = 1; row <= rows; row++)
             NoteletListRow(
               icon: Icons.star,
               title: 'Row $row',
@@ -97,6 +97,9 @@ final tallNotes = [
     ],
   ),
 ];
+
+/// A list too long to fit in the sheet.
+final tallNotes = listNotes(12);
 
 const storage = NoteletStorage();
 
@@ -766,6 +769,121 @@ void main() {
 
       expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight));
       expect(pagePosition(tester).pixels, greaterThan(0));
+    });
+
+    testWidgets('keeps growing when its content stops overflowing on the way', (
+      tester,
+    ) async {
+      setPhoneScreen(tester);
+      // Too long for the smallest detent, but not for the largest.
+      await show(
+        tester,
+        notes: listNotes(6),
+        version: const NoteletPresentedVersion.v('3.0.0'),
+      );
+
+      final overflow = pagePosition(tester).maxScrollExtent;
+
+      expect(overflow, greaterThan(0));
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Row 1')),
+      );
+      for (var i = 0; i < 12; i++) {
+        await gesture.moveBy(const Offset(0, -10));
+        await tester.pump();
+      }
+      final grown = sheetHeight(tester);
+
+      // Tall enough for the content by now, and still following the finger.
+      expect(grown, greaterThan(phoneFullHeight * 0.85 + overflow));
+      expect(pagePosition(tester).maxScrollExtent, 0);
+
+      await gesture.moveBy(const Offset(0, -10));
+      await tester.pump();
+
+      expect(sheetHeight(tester), moreOrLessEquals(grown + 10));
+
+      // On past the largest detent, where there is nothing left to grow into.
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(0, -10));
+        await tester.pump();
+      }
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight));
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight));
+    });
+
+    testWidgets('follows a drag back up after a rotation', (tester) async {
+      setPhoneScreen(tester);
+      await show(
+        tester,
+        notes: tallNotes,
+        version: const NoteletPresentedVersion.v('3.0.0'),
+      );
+      setScreenSize(
+        tester,
+        const Size(874, 402),
+        padding: const EdgeInsets.fromLTRB(62, 0, 62, 20),
+      );
+      await tester.pump();
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Row 1')),
+      );
+      for (var i = 0; i < 4; i++) {
+        await gesture.moveBy(const Offset(0, 30));
+        await tester.pump();
+      }
+      final pulledDown = tester.getRect(findSheet()).top;
+
+      expect(pulledDown, greaterThan(8 + 30));
+
+      await gesture.moveBy(const Offset(0, -20));
+      await tester.pump();
+
+      expect(
+        tester.getRect(findSheet()).top,
+        moreOrLessEquals(pulledDown - 20),
+      );
+      expect(pagePosition(tester).pixels, 0);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(tester.getRect(findSheet()).top, moreOrLessEquals(8));
+    });
+
+    testWidgets('keeps its detent when dragged while rotated', (tester) async {
+      setPhoneScreen(tester);
+      await show(tester);
+      await tester.fling(find.text("What's new"), const Offset(0, -100), 1500);
+      await tester.pumpAndSettle();
+      setScreenSize(
+        tester,
+        const Size(874, 402),
+        padding: const EdgeInsets.fromLTRB(62, 0, 62, 20),
+      );
+      await tester.pump();
+
+      // Pulled down a little and let go, the sheet springs back.
+      await tester.timedDrag(
+        find.byType(PageView),
+        const Offset(0, 60),
+        const Duration(milliseconds: 600),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.getRect(findSheet()).top, moreOrLessEquals(8));
+
+      setPhoneScreen(tester);
+      await tester.pump();
+
+      expect(sheetHeight(tester), moreOrLessEquals(phoneFullHeight));
     });
 
     testWidgets('scrolls its content at any detent when not dragged', (

@@ -215,8 +215,12 @@ class NoteletSheetRoute extends PopupRoute<void> {
   void _handleStatusChanged(AnimationStatus status) {
     _settled = status.isCompleted;
     if (_settled) {
-      _restIndex = _geometry.nearestRest(controller!.value);
-      _scrollableCanMoveBack.value = _restIndex < _geometry.lastRest;
+      // While a rotation leaves the one detent, the sheet keeps the one it
+      // had, for when the others return.
+      if (_geometry.lastRest > 0) {
+        _restIndex = _geometry.nearestRest(controller!.value);
+      }
+      _scrollableCanMoveBack.value = _currentRest < _geometry.lastRest;
     }
   }
 

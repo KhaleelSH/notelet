@@ -9,9 +9,12 @@
 //   ScrollConfiguration compares behaviors, instead of passing the old
 //   wrapper to the parent.
 //
-// Local change to _OverscrollScrollPhysics.applyBoundaryConditions:
-// - It only holds back scrolls that come from a drag, so a screen reader or
-//   the keyboard can still scroll while forward scrolls are blocked.
+// Local changes to _OverscrollScrollPhysics:
+// - applyBoundaryConditions only holds back scrolls that come from a drag, so
+//   a screen reader or the keyboard can still scroll while forward scrolls are
+//   blocked.
+// - shouldAcceptUserOffset keeps accepting a drag that is under way, so one
+//   that resizes the scrollable until its content fits is not cancelled.
 
 // ignore_for_file: avoid_positional_boolean_parameters
 
@@ -541,6 +544,19 @@ class _OverscrollScrollPhysics extends ScrollPhysics {
       onlyBlockForwardScroll: onlyBlockForwardScroll,
       parent: buildParent(ancestor),
     );
+  }
+
+  @override
+  bool shouldAcceptUserOffset(ScrollMetrics position) {
+    // The drag may be resizing what it started in, such as a sheet growing
+    // until its content fits. A scrollable whose content fits stops accepting
+    // drags, which would cancel this one under the finger.
+    if (axes.contains(position.axis) &&
+        position is ScrollPosition &&
+        position.userScrollDirection != ScrollDirection.idle) {
+      return true;
+    }
+    return super.shouldAcceptUserOffset(position);
   }
 
   @override
