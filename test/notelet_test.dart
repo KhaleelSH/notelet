@@ -178,6 +178,11 @@ Finder findSheet() => find
     .ancestor(of: find.byType(PageView), matching: find.byType(Material))
     .last;
 
+/// The grabber at the top of the sheet.
+Finder findDragIndicator() => find.byWidgetPredicate(
+  (widget) => widget.runtimeType.toString() == '_DragIndicator',
+);
+
 /// The height of the sheet on screen.
 double sheetHeight(WidgetTester tester) =>
     tester.getSize(find.byType(PageView)).height;
@@ -981,6 +986,85 @@ void main() {
       await show(tester);
 
       expect(tester.getRect(find.byType(FilledButton)).bottom, 915 - 48);
+    });
+
+    testWidgets('centers its indicators across the sheet beside a side bar', (
+      tester,
+    ) async {
+      // iPhone Duo's outer display, with the status bar and camera along the
+      // right edge.
+      setScreenSize(
+        tester,
+        const Size(466, 678),
+        padding: const EdgeInsets.only(right: 84, bottom: 34),
+      );
+      await show(tester);
+
+      // The pages and the button clear the status bar...
+      final pages = tester.getRect(find.byType(PageView));
+      expect(pages.left, 0);
+      expect(pages.right, 466 - 84);
+      expect(tester.getRect(find.byType(FilledButton)).right, 466 - 84 - 16);
+
+      // ...while the drag indicator and the page indicator center across the
+      // sheet.
+      expect(tester.getCenter(findDragIndicator()).dx, 466 / 2);
+      expect(
+        tester.getCenter(find.bySemanticsLabel('Page 1 of 2')).dx,
+        466 / 2,
+      );
+    });
+
+    testWidgets("doesn't inset the card for a side bar it's clear of", (
+      tester,
+    ) async {
+      // iPhone Duo's inner display, unfolded in landscape.
+      setScreenSize(
+        tester,
+        const Size(951, 669),
+        padding: const EdgeInsets.only(right: 84, bottom: 20),
+      );
+      await show(tester);
+
+      final card = tester.getRect(find.byType(PageView));
+      expect(card.size, const Size(580, 669 - 2 * 64));
+      expect(card.center, const Offset(951 / 2, 669 / 2));
+      expect(tester.getRect(find.byType(FilledButton)).right, card.right - 16);
+      expect(tester.getCenter(findDragIndicator()).dx, card.center.dx);
+      expect(
+        tester.getCenter(find.bySemanticsLabel('Page 1 of 2')).dx,
+        card.center.dx,
+      );
+    });
+
+    testWidgets('keeps the card clear of a side bar', (tester) async {
+      // Wide enough for the card with its usual margins, but not with ones
+      // that clear the bar on either side.
+      setScreenSize(
+        tester,
+        const Size(700, 900),
+        padding: const EdgeInsets.only(right: 84),
+      );
+      await show(tester);
+
+      // A bottom sheet instead.
+      final sheet = tester.getRect(find.byType(PageView));
+      expect(sheet.left, 0);
+      expect(sheet.right, 700 - 84);
+      expect(sheet.bottom, 900);
+
+      // A wider window fits the card, centered and clear of the bar.
+      setScreenSize(
+        tester,
+        const Size(800, 900),
+        padding: const EdgeInsets.only(right: 84),
+      );
+      await tester.pumpAndSettle();
+
+      final card = tester.getRect(find.byType(PageView));
+      expect(card.size, const Size(580, 650));
+      expect(card.center, const Offset(800 / 2, 900 / 2));
+      expect(card.right, lessThanOrEqualTo(800 - 84));
     });
 
     testWidgets('only shows the current page', (tester) async {

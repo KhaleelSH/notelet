@@ -25,9 +25,24 @@ const _kCompactHeight = 480.0;
 
 bool _isCompactHeight(Size size) => size.height < _kCompactHeight;
 
+/// The space around the centered card: at least its margins, and at least
+/// the system UI on either side, so the card stays centered and clear of it,
+/// such as iPhone Duo's status bar and camera along one side.
+EdgeInsets _cardMargins(EdgeInsets padding) {
+  final horizontal = math.max(
+    _kCardHorizontalMargin,
+    math.max(padding.left, padding.right),
+  );
+  final vertical = math.max(
+    _kCardVerticalMargin,
+    math.max(padding.top, padding.bottom),
+  );
+  return EdgeInsets.symmetric(horizontal: horizontal, vertical: vertical);
+}
+
 /// Whether the sheet is a bottom sheet rather than a centered card.
-bool _isCompact(Size size) =>
-    size.width < _kCardWidth + 2 * _kCardHorizontalMargin ||
+bool _isCompact(Size size, EdgeInsets padding) =>
+    size.width < _kCardWidth + _cardMargins(padding).horizontal ||
     _isCompactHeight(size);
 
 /// Where the sheet rests, in the units of the route's animation: 0 is
@@ -333,10 +348,11 @@ class NoteletSheetRoute extends PopupRoute<void> {
   /// size.
   _SheetGeometry _updateGeometry(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final isCompact = _isCompact(size);
+    final padding = MediaQuery.paddingOf(context);
+    final isCompact = _isCompact(size, padding);
     final fullHeight = isCompact
-        ? size.height - MediaQuery.paddingOf(context).top - _kSheetTopGap
-        : math.min(_kCardHeight, size.height - 2 * _kCardVerticalMargin);
+        ? size.height - padding.top - _kSheetTopGap
+        : math.min(_kCardHeight, size.height - _cardMargins(padding).vertical);
     return _geometry = _SheetGeometry(
       screenHeight: math.max(size.height, 1),
       fullHeight: math.max(fullHeight, 1),
@@ -459,7 +475,8 @@ class _NoteletSheetLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final isCompact = _isCompact(size);
+    final padding = MediaQuery.paddingOf(context);
+    final isCompact = _isCompact(size, padding);
     // The bottom sheet's background continues below the screen, so a stretch
     // or spring past its largest detent never lifts it off the bottom edge.
     final skirt = isCompact ? size.height / 4 : 0.0;
@@ -467,18 +484,20 @@ class _NoteletSheetLayout extends StatelessWidget {
     // Built here rather than in the builders below, so that moving between
     // detents lays the content out again without rebuilding it.
     //
-    // The sheet reaches the bottom and side edges only when compact, and never
-    // the top one; the content must not inset for system UI that is not there,
-    // but must clear a notch in landscape.
+    // The bottom sheet reaches the bottom and side edges but never the top
+    // one, and the card is clear of every edge's system UI; the content must
+    // not inset for system UI that is not there. The content keeps the side
+    // insets rather than being padded by them, so it can center the drag
+    // indicator and page indicator across the sheet while the pages and the
+    // button clear a notch in landscape, or iPhone Duo's status bar along one
+    // side.
     final content = MediaQuery.removePadding(
       context: context,
       removeTop: true,
       removeBottom: !isCompact,
-      child: SafeArea(
-        top: false,
-        bottom: false,
-        child: Builder(builder: route.builder),
-      ),
+      removeLeft: !isCompact,
+      removeRight: !isCompact,
+      child: Builder(builder: route.builder),
     );
 
     // Both modes build the same tree shape so a resize only changes
@@ -487,13 +506,8 @@ class _NoteletSheetLayout extends StatelessWidget {
       alignment: isCompact ? Alignment.bottomCenter : Alignment.center,
       child: Padding(
         padding: isCompact
-            ? EdgeInsets.only(
-                top: MediaQuery.paddingOf(context).top + _kSheetTopGap,
-              )
-            : const EdgeInsets.symmetric(
-                horizontal: _kCardHorizontalMargin,
-                vertical: _kCardVerticalMargin,
-              ),
+            ? EdgeInsets.only(top: padding.top + _kSheetTopGap)
+            : _cardMargins(padding),
         child: ConstrainedBox(
           constraints: isCompact
               ? const BoxConstraints.expand()

@@ -75,6 +75,11 @@ class _NoteletSheetContentState extends State<NoteletSheetContent> {
 
   @override
   Widget build(BuildContext context) {
+    // System UI along a side of the sheet: a notch in landscape, or iPhone
+    // Duo's status bar and camera. The pages and the button clear it, while
+    // the drag indicator and the page indicator center across the sheet.
+    final padding = MediaQuery.paddingOf(context);
+
     // Keeps the app's snack bars out of the sheet. The app's ScaffoldMessenger
     // shows them on every Scaffold that isn't nested in another one, which
     // includes this one.
@@ -87,17 +92,28 @@ class _NoteletSheetContentState extends State<NoteletSheetContent> {
         extendBody: true,
         body: Stack(
           children: [
-            PageView.builder(
-              controller: _pageController,
-              // Keeps the neighbouring pages built, so the next image or video
-              // starts loading before it's swiped to.
-              allowImplicitScrolling: true,
-              itemCount: widget.items.length,
-              onPageChanged: (page) => setState(() => _currentPage = page),
-              itemBuilder: (context, index) => _NotePage(
-                item: widget.items[index],
-                isCurrent: index == _currentPage,
-                configuration: widget.configuration,
+            Padding(
+              padding: EdgeInsets.only(
+                left: padding.left,
+                right: padding.right,
+              ),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeLeft: true,
+                removeRight: true,
+                child: PageView.builder(
+                  controller: _pageController,
+                  // Keeps the neighbouring pages built, so the next image or
+                  // video starts loading before it's swiped to.
+                  allowImplicitScrolling: true,
+                  itemCount: widget.items.length,
+                  onPageChanged: (page) => setState(() => _currentPage = page),
+                  itemBuilder: (context, index) => _NotePage(
+                    item: widget.items[index],
+                    isCurrent: index == _currentPage,
+                    configuration: widget.configuration,
+                  ),
+                ),
               ),
             ),
             // Both the bottom sheet and the centered card drag down to dismiss.
@@ -196,7 +212,7 @@ class _DragIndicator extends StatelessWidget {
 }
 
 /// The page indicator, centered across the sheet, with the button at its
-/// trailing edge.
+/// trailing edge, clear of system UI along that side.
 class _BottomBar extends StatelessWidget {
   const _BottomBar({
     required this.pageCount,
@@ -240,7 +256,8 @@ class _BottomBar extends StatelessWidget {
     // clear of the button in the corner and below the page indicator, so the
     // bar ignores it like the Swift package does. Anything taller, such as
     // Android's three-button navigation, spans the whole edge.
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final padding = MediaQuery.paddingOf(context);
+    final bottomInset = padding.bottom;
     final bottomPadding = bottomInset > _maxGestureInset ? bottomInset : 16.0;
 
     // Fades out pages that scroll under the bar, like a soft scroll edge.
@@ -257,7 +274,7 @@ class _BottomBar extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 8, 16, bottomPadding),
+        padding: EdgeInsets.only(top: 8, bottom: bottomPadding),
         child: SizedBox(
           height: _buttonSize,
           child: Stack(
@@ -269,26 +286,32 @@ class _BottomBar extends StatelessWidget {
                   currentPage: currentPage,
                   label: pageIndicatorLabel,
                 ),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: FilledButton(
-                  onPressed: onButtonPressed,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: buttonColor,
-                    foregroundColor: buttonForegroundColor,
-                    minimumSize: const Size.square(_buttonSize),
-                    fixedSize: const Size.square(_buttonSize),
-                    padding: EdgeInsets.zero,
-                    shape: const CircleBorder(),
-                  ),
-                  // The button only shows an icon, so its label is for screen
-                  // readers and long presses. Inside the button, it describes
-                  // the button itself.
-                  child: Tooltip(
-                    message: buttonLabel,
-                    child: SizedBox.square(
-                      dimension: _buttonSize,
-                      child: Icon(buttonIcon, size: 24),
+              Padding(
+                padding: EdgeInsets.only(
+                  left: 16 + padding.left,
+                  right: 16 + padding.right,
+                ),
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: FilledButton(
+                    onPressed: onButtonPressed,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: buttonColor,
+                      foregroundColor: buttonForegroundColor,
+                      minimumSize: const Size.square(_buttonSize),
+                      fixedSize: const Size.square(_buttonSize),
+                      padding: EdgeInsets.zero,
+                      shape: const CircleBorder(),
+                    ),
+                    // The button only shows an icon, so its label is for screen
+                    // readers and long presses. Inside the button, it describes
+                    // the button itself.
+                    child: Tooltip(
+                      message: buttonLabel,
+                      child: SizedBox.square(
+                        dimension: _buttonSize,
+                        child: Icon(buttonIcon, size: 24),
+                      ),
                     ),
                   ),
                 ),
