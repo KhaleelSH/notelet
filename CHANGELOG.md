@@ -1,3 +1,8 @@
+## 2.0.1
+
+* An open `NoteletSheet` follows new `notes` and `configuration`, such as media and an accent color picked for the theme, and stays on the page it's showing. It used to keep the ones it opened with. Media whose source is unchanged keeps playing, and the sheet keeps its detents. `showNoteletSheet()` still shows the notes and configuration it was called with.
+* An image or video's screen reader label says it's loading again when its source changes.
+
 ## 2.0.0
 
 Follows version 2.0.0 of the Swift package.

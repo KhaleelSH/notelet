@@ -19,7 +19,7 @@ pages in a bottom sheet, supports list, image and video notes, and remembers whi
 
 ```yaml
 dependencies:
-  notelet: ^2.0.0
+  notelet: ^2.0.1
 ```
 
 On Android, release builds need the internet permission to load network images and videos. Add it to
@@ -128,7 +128,10 @@ Notelet marks the current version as seen, so the user doesn't see the same rele
 
 `NoteletSheet` presents the sheet when it's first built and whenever `version` changes. If `notes` has nothing for that
 version yet, for example while the notes load remotely, the sheet opens once `notes` does. Setting `version` to `null`
-closes an open sheet without marking it as seen. To show the sheet from a button, call `showNoteletSheet()` instead:
+closes an open sheet without marking it as seen.
+
+An open sheet follows new `notes` and `configuration` and stays on its page, so media and an accent color picked for the
+theme change along with it. To show the sheet from a button, call `showNoteletSheet()` instead:
 
 ```dart
 FilledButton(
@@ -142,7 +145,8 @@ FilledButton(
 ```
 
 `showNoteletSheet()` follows the same rules as `NoteletSheet`. With `.current`, it shows nothing if the user has already
-seen this version.
+seen this version. Its sheet shows `notes` and `configuration` as they were when it was called, and doesn't follow later
+changes.
 
 ## Manually show notes for a specific version
 

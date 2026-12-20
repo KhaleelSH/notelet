@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:notelet/notelet.dart';
 import 'package:notelet/src/media_note_item_image_view.dart';
+import 'package:notelet/src/media_note_item_video_view.dart';
+import 'package:notelet/src/sheet_content.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -14,6 +16,8 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 const testImageAsset = 'assets/release_notes/archive.png';
 const testVideoAsset = 'assets/release_notes/demo.mp4';
 const testVideoUrl = 'https://example.com/demo.mp4';
+const lightVideoAsset = 'assets/release_notes/tour_light.mp4';
+const darkVideoAsset = 'assets/release_notes/tour_dark.mp4';
 
 const notes = [
   NoteletVersionNotes(
@@ -101,13 +105,52 @@ List<NoteletVersionNotes> listNotes(int rows) => [
 /// A list too long to fit in the sheet.
 final tallNotes = listNotes(12);
 
+/// Notes for the current version with [pages] pages, the second of them a
+/// video of [video], built anew on every call like an app's build method
+/// builds them.
+List<NoteletVersionNotes> themedNotes({
+  String video = lightVideoAsset,
+  int pages = 3,
+}) => [
+  NoteletVersionNotes(
+    version: '1.2.0',
+    items: [
+      for (var page = 1; page <= pages; page++)
+        if (page == 2)
+          NoteletVersionNoteItem.video(
+            video: NoteletMediaSource.asset(video),
+            title: 'Tour',
+            description: 'A video for the theme.',
+          )
+        else
+          NoteletVersionNoteItem.list(
+            title: 'Notes $page',
+            rows: [
+              NoteletListRow(
+                icon: Icons.star,
+                title: 'Row on page $page',
+                description: 'Details.',
+              ),
+            ],
+          ),
+    ],
+  ),
+];
+
 const storage = NoteletStorage();
 
-Widget buildApp({required Widget child, ScrollBehavior? scrollBehavior}) =>
-    DefaultAssetBundle(
-      bundle: _TestAssetBundle(),
-      child: MaterialApp(scrollBehavior: scrollBehavior, home: child),
-    );
+Widget buildApp({
+  required Widget child,
+  ScrollBehavior? scrollBehavior,
+  ThemeData? darkTheme,
+}) => DefaultAssetBundle(
+  bundle: _TestAssetBundle(),
+  child: MaterialApp(
+    scrollBehavior: scrollBehavior,
+    darkTheme: darkTheme,
+    home: child,
+  ),
+);
 
 /// A scroll behavior whose [shouldNotify] only accepts its own type, as
 /// [ScrollBehavior] subclasses may declare.
@@ -213,6 +256,36 @@ double pageOpacity(WidgetTester tester, String text) => tester
 /// What's left of an iPhone 17 Pro's screen below its status bar.
 const phoneFullHeight = 874.0 - 62 - 8;
 
+/// The color of the button in the sheet's corner.
+Color? buttonColor(WidgetTester tester) => tester
+    .widget<FilledButton>(find.byType(FilledButton))
+    .style!
+    .backgroundColor!
+    .resolve({});
+
+/// What the open sheet's barrier dims the screen with.
+Color? barrierColor(WidgetTester tester) =>
+    tester.widget<ModalBarrier>(find.byType(ModalBarrier).last).color;
+
+/// The source of the only video, wherever its page is.
+NoteletMediaSource videoSource(WidgetTester tester) => tester
+    .widget<MediaNoteItemVideoView>(
+      find.byType(MediaNoteItemVideoView, skipOffstage: false),
+    )
+    .video;
+
+/// The player [FakeVideoPlayerPlatform] opened for the asset [name].
+int videoPlayer(String name) =>
+    videoPlatform.dataSources.indexWhere((source) => source.asset == name);
+
+/// Storage whose read of the seen version waits for [seenVersion].
+class _SlowStorage extends NoteletStorage {
+  final seenVersion = Completer<String?>();
+
+  @override
+  Future<String?> getLatestSeenAppVersion() => seenVersion.future;
+}
+
 /// Opens every video instantly, except URLs containing "broken", and records
 /// what it was asked to open and play.
 class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
@@ -222,6 +295,17 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
 
   /// Whether [play] fails.
   bool failPlay = false;
+
+  /// Whether videos opened from now on keep loading until [finishLoading].
+  bool holdLoading = false;
+
+  void finishLoading(int playerId) => _events[playerId]!.add(_initialized);
+
+  static final _initialized = VideoEvent(
+    eventType: VideoEventType.initialized,
+    duration: const Duration(seconds: 3),
+    size: const Size(720, 720),
+  );
 
   /// Breaks a video that already opened, like a stream that drops.
   void failPlayback(int playerId) => _events[playerId]!.addError(
@@ -235,17 +319,16 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   Future<int?> createWithOptions(VideoCreationOptions options) async {
     final playerId = dataSources.length;
     dataSources.add(options.dataSource);
-    final events = _events[playerId] = StreamController<VideoEvent>();
+    final events = _events[playerId] = StreamController<VideoEvent>(
+      // Without a handler, cancelling completes outside the test's fake
+      // async, so a player's controller would only get to dispose() once the
+      // test ends.
+      onCancel: () async {},
+    );
     if (options.dataSource.uri?.contains('broken') ?? false) {
       events.addError(PlatformException(code: 'failed', message: 'Broken'));
-    } else {
-      events.add(
-        VideoEvent(
-          eventType: VideoEventType.initialized,
-          duration: const Duration(seconds: 3),
-          size: const Size(720, 720),
-        ),
-      );
+    } else if (!holdLoading) {
+      events.add(_initialized);
     }
     return playerId;
   }
@@ -1543,6 +1626,315 @@ void main() {
       expect(find.byType(PageView), findsNothing);
       expect(dismissCount, 0);
       expect(await storage.getLatestSeenAppVersion(), isNull);
+    });
+
+    /// Builds the app anew around a sheet for the current version, with a
+    /// configuration built anew too, the way a theme change rebuilds an app.
+    Future<void> pumpThemedSheet(
+      WidgetTester tester, {
+      required List<NoteletVersionNotes> notes,
+      Color accentColor = Colors.orange,
+      VoidCallback? onDismiss,
+      bool settle = true,
+    }) async {
+      await tester.pumpWidget(
+        buildApp(
+          child: NoteletSheet(
+            notes: notes,
+            version: NoteletPresentedVersion.current,
+            configuration: NoteletConfiguration(accentColor: accentColor),
+            onDismiss: onDismiss,
+            child: const Scaffold(),
+          ),
+        ),
+      );
+
+      if (settle) {
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> goToNextPage(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('Next'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('follows new notes and configuration while open', (
+      tester,
+    ) async {
+      var dismissCount = 0;
+
+      await pumpThemedSheet(
+        tester,
+        notes: themedNotes(video: lightVideoAsset),
+        accentColor: Colors.orange,
+        onDismiss: () => dismissCount++,
+      );
+      await goToNextPage(tester);
+
+      final route = ModalRoute.of(tester.element(find.byType(PageView)));
+      final contentState = tester.state(find.byType(NoteletSheetContent));
+
+      expect(
+        videoSource(tester),
+        const NoteletMediaSource.asset(lightVideoAsset),
+      );
+      expect(videoPlatform.playing, {videoPlayer(lightVideoAsset)});
+      expect(buttonColor(tester), Colors.orange);
+
+      await pumpThemedSheet(
+        tester,
+        notes: themedNotes(video: darkVideoAsset),
+        accentColor: Colors.purple,
+        onDismiss: () => dismissCount++,
+      );
+
+      // The same sheet, still on the video's page.
+      expect(ModalRoute.of(tester.element(find.byType(PageView))), same(route));
+      expect(
+        tester.state(find.byType(NoteletSheetContent)),
+        same(contentState),
+      );
+      expect(find.bySemanticsLabel('Page 2 of 3'), findsOneWidget);
+      expect(pageOpacity(tester, 'Tour'), 1);
+
+      // The new video replaces the old one and plays from its start.
+      expect(
+        videoSource(tester),
+        const NoteletMediaSource.asset(darkVideoAsset),
+      );
+      expect(videoPlatform.playing, {videoPlayer(darkVideoAsset)});
+      expect(
+        find.bySemanticsLabel('Video. Tour. A video for the theme.'),
+        findsOneWidget,
+      );
+      expect(buttonColor(tester), Colors.purple);
+
+      // Dismissing works as before.
+      await goToNextPage(tester);
+      await tester.tap(find.byTooltip('Done'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PageView), findsNothing);
+      expect(dismissCount, 1);
+      expect(await storage.getLatestSeenAppVersion(), '1.2.0');
+    });
+
+    testWidgets('describes new media as loading until it loads', (
+      tester,
+    ) async {
+      await pumpThemedSheet(tester, notes: themedNotes(video: lightVideoAsset));
+      await goToNextPage(tester);
+
+      expect(
+        find.bySemanticsLabel('Video. Tour. A video for the theme.'),
+        findsOneWidget,
+      );
+
+      videoPlatform.holdLoading = true;
+      await pumpThemedSheet(
+        tester,
+        notes: themedNotes(video: darkVideoAsset),
+        settle: false,
+      );
+      // Spinners never settle.
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.bySemanticsLabel('Loading video. Tour. A video for the theme.'),
+        findsOneWidget,
+      );
+
+      videoPlatform.finishLoading(videoPlayer(darkVideoAsset));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.bySemanticsLabel('Video. Tour. A video for the theme.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('keeps media playing when built again with equal notes', (
+      tester,
+    ) async {
+      await pumpThemedSheet(tester, notes: themedNotes());
+      await goToNextPage(tester);
+
+      final videoState = tester.state(find.byType(MediaNoteItemVideoView));
+      final player = videoPlayer(lightVideoAsset);
+
+      final notes = themedNotes();
+      await pumpThemedSheet(tester, notes: notes);
+
+      // The sheet took the new notes...
+      expect(
+        tester
+            .widget<NoteletSheetContent>(find.byType(NoteletSheetContent))
+            .items,
+        same(notes.single.items),
+      );
+
+      // ...without loading the video again.
+      expect(
+        tester.state(find.byType(MediaNoteItemVideoView)),
+        same(videoState),
+      );
+      expect(videoPlatform.dataSources, hasLength(1));
+      expect(videoPlatform.playing, {player});
+    });
+
+    testWidgets('moves to the last page when new notes have fewer pages', (
+      tester,
+    ) async {
+      var dismissCount = 0;
+
+      await pumpThemedSheet(
+        tester,
+        notes: themedNotes(pages: 3),
+        onDismiss: () => dismissCount++,
+      );
+      await goToNextPage(tester);
+      await goToNextPage(tester);
+
+      expect(find.bySemanticsLabel('Page 3 of 3'), findsOneWidget);
+
+      await pumpThemedSheet(
+        tester,
+        notes: themedNotes(pages: 2),
+        onDismiss: () => dismissCount++,
+        settle: false,
+      );
+      // The frame that shows the new notes, before anything settles.
+      await tester.pump();
+
+      expect(find.bySemanticsLabel('Page 2 of 2'), findsOneWidget);
+      expect(pageOpacity(tester, 'Tour'), 1);
+      expect(find.byTooltip('Done'), findsOneWidget);
+      expect(find.byIcon(Icons.check), findsOneWidget);
+
+      await tester.pumpAndSettle();
+
+      expect(find.bySemanticsLabel('Page 2 of 2'), findsOneWidget);
+      expect(pageOpacity(tester, 'Tour'), 1);
+      expect(
+        tester.getRect(find.byType(MediaNoteItemVideoView)).left,
+        greaterThanOrEqualTo(0),
+      );
+
+      await tester.tap(find.byTooltip('Done'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PageView), findsNothing);
+      expect(dismissCount, 1);
+    });
+
+    testWidgets('keeps its pages when new notes have none for its version', (
+      tester,
+    ) async {
+      await pumpThemedSheet(tester, notes: themedNotes());
+      await goToNextPage(tester);
+
+      await pumpThemedSheet(
+        tester,
+        notes: const [],
+        accentColor: Colors.purple,
+      );
+
+      expect(find.byType(PageView), findsOneWidget);
+      expect(find.bySemanticsLabel('Page 2 of 3'), findsOneWidget);
+      expect(pageOpacity(tester, 'Tour'), 1);
+      expect(
+        videoSource(tester),
+        const NoteletMediaSource.asset(lightVideoAsset),
+      );
+      expect(videoPlatform.playing, {videoPlayer(lightVideoAsset)});
+      // The new configuration still applies.
+      expect(buttonColor(tester), Colors.purple);
+    });
+
+    testWidgets('opens with notes that arrive while it reads the seen '
+        'version', (tester) async {
+      final slowStorage = _SlowStorage();
+
+      Widget buildSheet(String video) => buildApp(
+        child: NoteletSheet(
+          notes: themedNotes(video: video),
+          version: NoteletPresentedVersion.current,
+          storage: slowStorage,
+          child: const Scaffold(),
+        ),
+      );
+
+      await tester.pumpWidget(buildSheet(lightVideoAsset));
+      await tester.pump();
+      await tester.pumpWidget(buildSheet(darkVideoAsset));
+      slowStorage.seenVersion.complete(null);
+      await tester.pumpAndSettle();
+      await goToNextPage(tester);
+
+      expect(
+        videoSource(tester),
+        const NoteletMediaSource.asset(darkVideoAsset),
+      );
+    });
+
+    testWidgets('follows the theme when the platform brightness changes', (
+      tester,
+    ) async {
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      await tester.pumpWidget(
+        buildApp(
+          darkTheme: ThemeData(brightness: Brightness.dark),
+          child: Builder(
+            builder: (context) {
+              final isDark = Theme.of(context).brightness == Brightness.dark;
+
+              return NoteletSheet(
+                notes: themedNotes(
+                  video: isDark ? darkVideoAsset : lightVideoAsset,
+                ),
+                version: NoteletPresentedVersion.current,
+                configuration: NoteletConfiguration(
+                  accentColor: isDark ? Colors.purple : Colors.orange,
+                ),
+                child: const Scaffold(),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await goToNextPage(tester);
+
+      expect(
+        videoSource(tester),
+        const NoteletMediaSource.asset(lightVideoAsset),
+      );
+      expect(buttonColor(tester), Colors.orange);
+      expect(barrierColor(tester), const Color(0x33000000));
+
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      await tester.pumpAndSettle();
+
+      expect(find.bySemanticsLabel('Page 2 of 3'), findsOneWidget);
+      expect(
+        videoSource(tester),
+        const NoteletMediaSource.asset(darkVideoAsset),
+      );
+      expect(videoPlatform.playing, {videoPlayer(darkVideoAsset)});
+      expect(buttonColor(tester), Colors.purple);
+      expect(barrierColor(tester), const Color(0x7A000000));
+
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      await tester.pumpAndSettle();
+
+      expect(
+        videoSource(tester),
+        const NoteletMediaSource.asset(lightVideoAsset),
+      );
+      expect(buttonColor(tester), Colors.orange);
+      expect(barrierColor(tester), const Color(0x33000000));
     });
   });
 }

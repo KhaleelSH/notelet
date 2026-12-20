@@ -26,24 +26,24 @@ class NoteItemView extends StatelessWidget {
     return switch (item) {
       NoteletImageNoteItem(:final image, :final title, :final description) =>
         _MediaNoteItemView(
+          key: ValueKey((_MediaKind.image, image)),
           kind: _MediaKind.image,
           title: title,
           description: description,
           configuration: configuration,
           buildMedia: (onLoadStateChange) => MediaNoteItemImageView(
-            key: ValueKey(image),
             image: image,
             onLoadStateChange: onLoadStateChange,
           ),
         ),
       NoteletVideoNoteItem(:final video, :final title, :final description) =>
         _MediaNoteItemView(
+          key: ValueKey((_MediaKind.video, video)),
           kind: _MediaKind.video,
           title: title,
           description: description,
           configuration: configuration,
           buildMedia: (onLoadStateChange) => MediaNoteItemVideoView(
-            key: ValueKey(video),
             video: video,
             isPlaying: isCurrent,
             onLoadStateChange: onLoadStateChange,
@@ -64,6 +64,7 @@ enum _MediaKind { image, video }
 /// An image or video in a square card, with a title and description below.
 class _MediaNoteItemView extends StatefulWidget {
   const _MediaNoteItemView({
+    super.key,
     required this.kind,
     required this.title,
     required this.description,

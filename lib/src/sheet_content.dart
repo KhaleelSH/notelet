@@ -26,6 +26,20 @@ class _NoteletSheetContentState extends State<NoteletSheetContent> {
   bool get _isOnLastPage => _currentPage >= widget.items.length - 1;
 
   @override
+  void didUpdateWidget(NoteletSheetContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final lastPage = widget.items.length - 1;
+
+    if (lastPage >= 0 && _currentPage > lastPage) {
+      _currentPage = lastPage;
+
+      if (_pageController.hasClients) {
+        _pageController.jumpToPage(lastPage);
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _pageController.dispose();
     super.dispose();

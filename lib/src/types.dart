@@ -396,6 +396,9 @@ class NoteletConfiguration {
   ///
   /// Phones in landscape always use the full height, and large windows such as
   /// tablets show a centered card instead.
+  ///
+  /// An open sheet keeps the detents it opened with, even when it's given a
+  /// configuration with new ones.
   final List<NoteletSheetDetent> detents;
 }
 
