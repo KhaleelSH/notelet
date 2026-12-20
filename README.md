@@ -9,7 +9,7 @@
 </div>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/KhaleelSH/notelet/main/screenshots/preview.png" alt="Notelet release notes sheet showing a list page, an image page, a video page and dark mode">
+  <img src="https://raw.githubusercontent.com/KhaleelSH/notelet/main/screenshots/preview.gif" alt="Notelet release notes sheet opening in an app and paging through its notes">
 </p>
 
 A Flutter port of the [Notelet](https://github.com/mykolaharmash/notelet) SwiftUI package. It shows release notes as
